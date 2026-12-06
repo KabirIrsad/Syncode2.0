@@ -1,0 +1,102 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply h-full;
+  }
+
+  body {
+    @apply bg-neutral-50 text-neutral-900 antialiased;
+  }
+
+  ::selection {
+    @apply bg-accent-200 text-neutral-900;
+  }
+
+  /* A visible focus ring for keyboard users on links and selects (buttons have their own). */
+  a:focus-visible,
+  select:focus-visible,
+  summary:focus-visible {
+    @apply rounded-sm outline-none ring-2 ring-accent-400 ring-offset-2 ring-offset-neutral-50;
+  }
+
+  /* Thin, quiet scrollbars that match the paper look. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cfc9bd transparent;
+  }
+}
+
+@layer components {
+  /* Small uppercase monospace label, used for section titles and metadata. */
+  .eyebrow {
+    @apply font-mono text-[12.5px] font-medium uppercase tracking-[0.14em] text-neutral-500;
+  }
+
+  /* A very faint dotted grid, like engineering paper. */
+  .paper-grid {
+    background-image: radial-gradient(circle at 1px 1px, rgb(27 26 23 / 0.09) 1px, transparent 0);
+    background-size: 22px 22px;
+  }
+}
+
+/* ---------- Live cursors of other people in the code editor ---------- */
+
+.remote-cursor {
+  position: relative;
+  width: 2px;
+  height: 24px; /* same as the editor line height */
+  background-color: var(--cursor-color);
+  pointer-events: none;
+}
+
+.remote-cursor-label {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  padding: 1px 5px;
+  border-radius: 3px 3px 3px 0;
+  background-color: var(--cursor-color);
+  color: #fff;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  transition: opacity 0.3s;
+}
+
+/* On the first line there is no room above, so the name goes below the caret. */
+.remote-cursor--first-line .remote-cursor-label {
+  top: 100%;
+  bottom: auto;
+  border-radius: 0 3px 3px 3px;
+}
+
+/* The name fades after a few seconds without movement and comes back on the next move. */
+.remote-cursor--idle .remote-cursor-label {
+  opacity: 0;
+}
+
+.remote-selection-0 { background-color: rgba(225, 29, 72, 0.18); }
+.remote-selection-1 { background-color: rgba(37, 99, 235, 0.18); }
+.remote-selection-2 { background-color: rgba(22, 163, 74, 0.18); }
+.remote-selection-3 { background-color: rgba(217, 119, 6, 0.18); }
+.remote-selection-4 { background-color: rgba(147, 51, 234, 0.18); }
+.remote-selection-5 { background-color: rgba(8, 145, 178, 0.18); }
+.remote-selection-6 { background-color: rgba(219, 39, 119, 0.18); }
+.remote-selection-7 { background-color: rgba(79, 70, 229, 0.18); }
+
+/* Respect the "reduce motion" setting: no pop-in or lift animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

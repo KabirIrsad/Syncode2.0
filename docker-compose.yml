@@ -1,0 +1,185 @@
+# Syncode — start everything with:   docker compose up -d --build
+# Code is run by onlinecompiler.io (set ONLINECOMPILER_API_KEY in .env).
+# Configuration comes from the .env file next to this file (copy .env.example).
+#
+# Only the gateway publishes a port. Everything else is on the private network "syncode-net".
+# The execution service also calls https://api.onlinecompiler.io to run code.
+# Memory: each container has a hard cap (mem_limit) and the Node services cap their heap
+# (NODE_OPTIONS), so the whole app stays small and no container can grow without bound.
+
+name: syncode
+
+x-node-service: &node-service
+  restart: unless-stopped
+  init: true
+  networks:
+    - syncode-net
+
+services:
+  # ---------- Data ----------
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    # Smallest WiredTiger cache (by default MongoDB takes about half of the machine's RAM)
+    # and no diagnostic data recording.
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--setParameter", "diagnosticDataCollectionEnabled=false"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+    volumes:
+      - mongo-data:/data/db # data survives restarts and "docker compose down"
+    networks:
+      - syncode-net
+    mem_limit: 512m
+    # A plain TCP check on the container's network address (no mongosh, which starts a
+    # heavy Node.js process on every check). During first-time setup MongoDB listens only
+    # on 127.0.0.1, so this check passes only once the real server is up.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/$$(hostname -i | cut -d' ' -f1)/27017"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Short-lived rate-limit counters and the email queue (BullMQ): small memory cap,
+    # nothing written to disk. "noeviction" is what BullMQ needs: Redis never deletes queue
+    # data on its own. If it were ever full, the rate limits simply count in memory.
+    command: ["redis-server", "--maxmemory", "16mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    networks:
+      - syncode-net
+    mem_limit: 32m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------- Services ----------
+  auth-service:
+    <<: *node-service
+    build: ./services/auth-service
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      NODE_OPTIONS: --max-old-space-size=64
+      PORT: 5001
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/syncode_auth?authSource=admin
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-Syncode <no-reply@syncode.local>}
+      DEV_LOG_OTP: ${DEV_LOG_OTP:-false}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  collaboration-service:
+    <<: *node-service
+    build: ./services/collaboration-service
+    stop_grace_period: 20s # time to save open rooms on shutdown
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      NODE_OPTIONS: --max-old-space-size=96
+      PORT: 5002
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/syncode_collab?authSource=admin
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  execution-service:
+    <<: *node-service
+    build: ./services/execution-service
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      NODE_OPTIONS: --max-old-space-size=48
+      PORT: 5003
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      RUNS_PER_MINUTE: ${RUNS_PER_MINUTE:-10}
+      MAX_CONCURRENT_RUNS: ${MAX_CONCURRENT_RUNS:-2}
+      ONLINECOMPILER_API_URL: ${ONLINECOMPILER_API_URL:-https://api.onlinecompiler.io}
+      ONLINECOMPILER_API_KEY: ${ONLINECOMPILER_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_started
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---------- Entry point ----------
+  # Node.js gateway (Express, gateway/server.js): serves the website and forwards
+  # /api and /socket.io to the services.
+  gateway:
+    <<: *node-service
+    build:
+      context: ./gateway
+      # The website source is passed in as a second build context (see gateway/Dockerfile).
+      additional_contexts:
+        client: ./client
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    environment:
+      NODE_OPTIONS: --max-old-space-size=32
+      PORT: 8080
+    ports:
+      - "${GATEWAY_PORT:-3000}:8080"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      collaboration-service:
+        condition: service_healthy
+      execution-service:
+        condition: service_healthy
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/gateway-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  mongo-data:
+
+networks:
+  syncode-net:
+    driver: bridge

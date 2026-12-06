@@ -1,0 +1,19 @@
+{
+  "name": "syncode-gateway",
+  "version": "2.0.0",
+  "description": "Syncode gateway: serves the website and forwards API and WebSocket traffic to the services",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^4.22.3",
+    "http-proxy-middleware": "^3.0.11"
+  }
+}
