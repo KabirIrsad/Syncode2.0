@@ -73,11 +73,11 @@ Syncode 2.0 turns the original single Express server into **three independent mi
                                    ▼
   ┌────────────────────────────────────────────────────────────────┐
   │  GATEWAY            (gateway/ · Node.js + Express)             │
-  │   /               → website files (built from client/)        │
-  │   /api/auth/*     → auth-service:5001                         │
-  │   /api/execute    → execution-service:5003                    │
-  │   /api/*          → collaboration-service:5002                │
-  │   /socket.io/*    → collaboration-service:5002  (WebSocket)   │
+  │   /               → website files (built from client/)         │
+  │   /api/auth/*     → auth-service:5001                          │
+  │   /api/execute    → execution-service:5003                     │
+  │   /api/*          → collaboration-service:5002                 │
+  │   /socket.io/*    → collaboration-service:5002  (WebSocket)    │
   └───────┬────────────────────────┬───────────────────────┬───────┘
           ▼                        ▼                       ▼
   ┌───────────────┐   ┌───────────────────────┐   ┌───────────────────┐
